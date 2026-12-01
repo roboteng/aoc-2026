@@ -1,0 +1,16 @@
+[package]
+name = "roc_host"
+version = "0.1.0"
+edition = "2021"
+
+[dependencies]
+ureq = "3.5.2"
+
+[lib]
+name = "host"
+crate-type = ["staticlib", "rlib"]
+
+[profile.release]
+lto = true
+strip = "debuginfo"
+panic = "abort"
