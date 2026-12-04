@@ -4,7 +4,7 @@ app [main!] {
 import "input.txt" as input : Str
 
 main! = |_args| {
-	echo!(input |> parse()? |> solve |> U32.to_str)
+	echo!(input |> parse()? |> solve2 |> U32.to_str)
 	echo!("\n")
 	Ok({})
 }
@@ -25,6 +25,8 @@ Forest := {
 					|> List.map(|b| b == '#'),
 			)
 		if l.all(|row| row.len() == l.len()) {
+			dbg l.len()
+			dbg l.first().map_ok(List.len)
 			Ok(Forest.({ tree: l }))
 		} else {
 			Err(NoForest)
@@ -36,6 +38,13 @@ Forest := {
 			forest.tree_at(start.x + side, start.y) and
 				forest.tree_at(start.x, start.y + side) and
 					forest.tree_at(start.x + side, start.y + side)
+	}
+
+	trees_at_offset = |forest, start, side, offset| {
+		forest.tree_at(start.x + offset, start.y) and
+			forest.tree_at(start.x + side, start.y + offset) and
+				forest.tree_at(start.x, start.y + side - offset) and
+					forest.tree_at(start.x + side - offset, start.y + side)
 	}
 
 	tree_at : Forest, U64, U64 -> Bool
@@ -72,6 +81,23 @@ solve = |forest| {
 			0
 		},
 	).sum()
+}
+
+solve2 : Forest -> U32
+solve2 = |forest| {
+	squares_for_size(forest.size())
+		.join_map(
+			|sq| List.repeat(sq, sq.side)
+				.map_with_index(|asq, i| ({ x: asq.x, y: asq.y, side: asq.side, offset: i + 1 })),
+		)
+		.map(
+			|sq| if forest.trees_at_offset(sq, sq.side, sq.offset) {
+				1
+			} else {
+				0
+			},
+		)
+		.sum()
 }
 
 case = |sample, expected| {
