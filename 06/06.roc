@@ -80,79 +80,43 @@ part2 = |inpt| {
 	pairs = all_pairs(inpt.trim())?
 	nodes = pairs.fold(Set.empty(), |set, item| set.insert(item.0).insert(item.1))
 	$positions : Positions
-	var $positions = [(1, Known(47, 30)), (2, Known(29, 59)), (3, Known(56, 35))]
-	while all_known_pos($positions).len() != nodes.len() {
+	var $positions = {
+		known: [(1, (47, 30)), (2, (29, 59)), (3, (56, 35))],
+		many: [],
+	}
+	while $positions.known.len() != nodes.len() {
 		for pair in pairs {
 			for (source, dest) in [pair, (pair.1, pair.0)] {
-				match (
-					$positions.find_first(|node| node.0 == source),
-					$positions.find_first(|node| node.0 == dest),
-				) {
-					(Ok((_, Known(x, y))), Err(_)) => {
-						possible = Set.from_list([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)])
+				match (lookup($positions, source), lookup($positions, dest)) {
+					(Ok(Known(x, y)), Err(_)) => {
+						possible = Set.from_list(neighbors((x, y)))
 						p = possible.difference(all_known_pos($positions))
-						match p.to_list() {
-							[] => return Err(CouldNotPlaceNode(dest, $positions))
-							[(x_, y_)] => {
-								$positions = $positions.append((dest, Known(x_, y_)))
-							}
-							_ => {
-								$positions = $positions.append((dest, Many(p)))
-							}
-						}
+						$positions = place($positions, dest, p)?
 					}
-					(Ok((_, Many(ps))), Err(_)) => {
-						possible = Set.from_list(ps.to_list().join_map(|(x, y)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]))
+					(Ok(Many(ps)), Err(_)) => {
+						possible = Set.from_list(ps.to_list().join_map(neighbors))
 						p = possible.difference(all_known_pos($positions))
-						match p.to_list() {
-							[] => return Err(CouldNotPlaceNode(dest, $positions))
-							[(x_, y_)] => {
-								$positions = $positions.append((dest, Known(x_, y_)))
-							}
-							_ => {
-								$positions = $positions.append((dest, Many(p)))
-							}
-						}
+						$positions = place($positions, dest, p)?
 					}
-					(Ok((_, Known(x, y))), Ok((_, Many(prev)))) => {
-						possible = Set.from_list([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)])
+					(Ok(Known(x, y)), Ok(Many(prev))) => {
+						possible = Set.from_list(neighbors((x, y)))
 						p = possible.intersection(prev).difference(all_known_pos($positions))
-						$positions = $positions.drop_if(|b| b.0 == dest)
-
-						match p.to_list() {
-							[] => return Err(CouldNotPlaceNode(dest, $positions))
-							[(x_, y_)] => {
-								$positions = $positions.append((dest, Known(x_, y_)))
-							}
-							_ => {
-								$positions = $positions.append((dest, Many(p)))
-							}
-						}
+						$positions = place($positions, dest, p)?
 					}
-					(Ok((_, Many(sources))), Ok((_, Many(prev)))) => {
-						possible = Set.from_list(sources.to_list().join_map(|(x, y)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]))
+					(Ok(Many(sources)), Ok(Many(prev))) => {
+						possible = Set.from_list(sources.to_list().join_map(neighbors))
 						p = possible.intersection(prev).difference(all_known_pos($positions))
-						$positions = $positions.drop_if(|b| b.0 == dest)
-
-						match p.to_list() {
-							[] => return Err(CouldNotPlaceNode(dest, $positions))
-							[(x_, y_)] => {
-								$positions = $positions.append((dest, Known(x_, y_)))
-							}
-							_ => {
-								$positions = $positions.append((dest, Many(p)))
-							}
-						}
+						$positions = place($positions, dest, p)?
 					}
 
-					(Err(_), _) | (Ok((_, _)), Ok((_, Known(_, _))))
+					(Err(_), _) | (Ok(_), Ok(Known(_, _)))
 						=> {}
 				}
 			}
 		}
 	}
-	match $positions.find_first(|d| d.0 == 2026) {
-		Ok((_, Known(x, y))) => Ok("${x.to_str()},${y.to_str()}")
+	match $positions.known.find_first(|d| d.0 == 2026) {
+		Ok((_, (x, y))) => Ok("${x.to_str()},${y.to_str()}")
 		_ as e => {
 			dbg e
 			crash "Problem"
@@ -160,16 +124,38 @@ part2 = |inpt| {
 	}
 }
 
-Positions : List((U64, [Known(I64, I64), Many(Set((I64, I64)))]))
+Positions : {
+	known : List((U64, (I64, I64))),
+	many : List((U64, Set((I64, I64)))),
+}
+
+neighbors : (I64, I64) -> List((I64, I64))
+neighbors = |(x, y)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]
+
+lookup : Positions, U64 -> Try([Known(I64, I64), Many(Set((I64, I64)))], [NotFound])
+lookup = |ps, id| match ps.known.find_first(|node| node.0 == id) {
+	Ok((_, (x, y))) => Ok(Known(x, y))
+	Err(_) =>
+		match ps.many.find_first(|node| node.0 == id) {
+			Ok((_, set)) => Ok(Many(set))
+			Err(_) => Err(NotFound)
+		}
+}
+
+## Remove any existing Many entry for `id`, then record `p` as either a
+## Known position (one candidate) or a Many (several candidates).
+place : Positions, U64, Set((I64, I64)) -> Try(Positions, _)
+place = |ps, id, p| {
+	many = ps.many.drop_if(|b| b.0 == id)
+	match p.to_list() {
+		[] => Err(CouldNotPlaceNode(id, ps))
+		[pos] => Ok({ known: ps.known.append((id, pos)), many })
+		_ => Ok({ known: ps.known, many: many.append((id, p)) })
+	}
+}
 
 all_known_pos : Positions -> Set((I64, I64))
-all_known_pos = |ps| ps.fold(
-	Set.empty(),
-	|acc, item| match item.1 {
-		Known(x, y) => acc.insert((x, y))
-		_ => acc
-	},
-)
+all_known_pos = |ps| Set.from_list(ps.known.map(|(_, pos)| pos))
 
 input_parser : Parser(Parser.Utf8.Bytes, List((U64, List(U64))), _)
 input_parser = Parser.sep_by_one_or_more(line, Parser.Utf8.codeunit('\n'))
