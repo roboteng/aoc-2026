@@ -4,7 +4,7 @@ import "input.txt" as input : Str
 import parser.Parser
 
 main! = |_args| {
-	echo!(part1(input)?.to_str())
+	echo!(part2(input)?)
 	echo!("\n")
 
 	Ok({})
@@ -74,6 +74,102 @@ all_pairs = |s| {
 	entries = (input_parser).parse_str(s)?
 	Ok(entries.join_map(|(a, bs)| bs.map(|b| (a.min(b), a.max(b)))))
 }
+
+part2 : Str -> Try(Str, _)
+part2 = |inpt| {
+	pairs = all_pairs(inpt.trim())?
+	nodes = pairs.fold(Set.empty(), |set, item| set.insert(item.0).insert(item.1))
+	$positions : Positions
+	var $positions = [(1, Known(47, 30)), (2, Known(29, 59)), (3, Known(56, 35))]
+	while all_known_pos($positions).len() != nodes.len() {
+		for pair in pairs {
+			for (source, dest) in [pair, (pair.1, pair.0)] {
+				match (
+					$positions.find_first(|node| node.0 == source),
+					$positions.find_first(|node| node.0 == dest),
+				) {
+					(Ok((_, Known(x, y))), Err(_)) => {
+						possible = Set.from_list([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)])
+						p = possible.difference(all_known_pos($positions))
+						match p.to_list() {
+							[] => return Err(CouldNotPlaceNode(dest, $positions))
+							[(x_, y_)] => {
+								$positions = $positions.append((dest, Known(x_, y_)))
+							}
+							_ => {
+								$positions = $positions.append((dest, Many(p)))
+							}
+						}
+					}
+					(Ok((_, Many(ps))), Err(_)) => {
+						possible = Set.from_list(ps.to_list().join_map(|(x, y)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]))
+						p = possible.difference(all_known_pos($positions))
+						match p.to_list() {
+							[] => return Err(CouldNotPlaceNode(dest, $positions))
+							[(x_, y_)] => {
+								$positions = $positions.append((dest, Known(x_, y_)))
+							}
+							_ => {
+								$positions = $positions.append((dest, Many(p)))
+							}
+						}
+					}
+					(Ok((_, Known(x, y))), Ok((_, Many(prev)))) => {
+						possible = Set.from_list([(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)])
+						p = possible.intersection(prev).difference(all_known_pos($positions))
+						$positions = $positions.drop_if(|b| b.0 == dest)
+
+						match p.to_list() {
+							[] => return Err(CouldNotPlaceNode(dest, $positions))
+							[(x_, y_)] => {
+								$positions = $positions.append((dest, Known(x_, y_)))
+							}
+							_ => {
+								$positions = $positions.append((dest, Many(p)))
+							}
+						}
+					}
+					(Ok((_, Many(sources))), Ok((_, Many(prev)))) => {
+						possible = Set.from_list(sources.to_list().join_map(|(x, y)| [(x - 1, y), (x + 1, y), (x, y - 1), (x, y + 1)]))
+						p = possible.intersection(prev).difference(all_known_pos($positions))
+						$positions = $positions.drop_if(|b| b.0 == dest)
+
+						match p.to_list() {
+							[] => return Err(CouldNotPlaceNode(dest, $positions))
+							[(x_, y_)] => {
+								$positions = $positions.append((dest, Known(x_, y_)))
+							}
+							_ => {
+								$positions = $positions.append((dest, Many(p)))
+							}
+						}
+					}
+
+					(Err(_), _) | (Ok((_, _)), Ok((_, Known(_, _))))
+						=> {}
+				}
+			}
+		}
+	}
+	match $positions.find_first(|d| d.0 == 2026) {
+		Ok((_, Known(x, y))) => Ok("${x.to_str()},${y.to_str()}")
+		_ as e => {
+			dbg e
+			crash "Problem"
+		}
+	}
+}
+
+Positions : List((U64, [Known(I64, I64), Many(Set((I64, I64)))]))
+
+all_known_pos : Positions -> Set((I64, I64))
+all_known_pos = |ps| ps.fold(
+	Set.empty(),
+	|acc, item| match item.1 {
+		Known(x, y) => acc.insert((x, y))
+		_ => acc
+	},
+)
 
 input_parser : Parser(Parser.Utf8.Bytes, List((U64, List(U64))), _)
 input_parser = Parser.sep_by_one_or_more(line, Parser.Utf8.codeunit('\n'))
